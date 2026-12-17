@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Connection Status & Second Quiz</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" type="text/css" href="style.css" />
+  <script type="text/javascript" src="questions.js"></script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100vh;
+      box-sizing: border-box;
+    }
+
+    .status-quiz-wrapper {
+      display: flex;
+      gap: 20px;
+      width: 100%;
+      max-width: none;
+      min-height: 100vh;
+      margin: 0;
+      padding: 20px;
+      box-sizing: border-box;
+      align-items: stretch;
+    }
+
+    .panel-kiri,
+    .panel-kanan {
+      flex: 1 1 50%;
+      width: 50%;
+      min-height: calc(100vh - 40px);
+      background: rgba(255, 255, 255, 0.96);
+      border-radius: 12px;
+      padding: 22px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+      box-sizing: border-box;
+    }
+
+    .panel-kiri {
+      max-height: calc(100vh - 40px);
+      overflow-y: auto;
+    }
+
+    @media (max-width: 850px) {
+      .status-quiz-wrapper {
+        flex-direction: column;
+        min-height: auto;
+        padding: 14px;
+      }
+
+      .panel-kiri,
+      .panel-kanan {
+        width: 100%;
+        min-height: auto;
+        max-height: none;
+      }
+    }
+  </style>
+</head>
+<body class="bg">
+
+  <div class="status-quiz-wrapper">
+    <!-- KIRI: Koreksi Soal Kuis Pertama -->
+    <div class="panel-kiri" id="firstQuizReviewPanel">
+      <h3 style="color: #5A0A14; margin-top: 0; text-align: center;">First Quiz Review & Correction</h3>
+      <div id="firstQuizReviewContent"></div>
+    </div>
+
+    <!-- KANAN: Kuis Baru -->
+    <div class="panel-kanan" id="secondQuizPanel">
+      <h3 class="quiz-title" style="margin-top: 0;">New English Quiz Round</h3>
+
+      <div class="progress-container">
+        <div class="progress-info">
+          <span>Progress</span>
+          <span id="q2ProgressText">0/10</span>
+        </div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="q2ProgressBarFill" style="width: 0%; background-color: #28a745;"></div>
+        </div>
+      </div>
+
+      <div id="q2Intro">
+        <p class="quiz-desc">Ready for another round of 10 questions?</p>
+        <button type="button" id="q2StartBtn" class="btn-start" onclick="startSecondQuiz()">Start New Quiz</button>
+      </div>
+
+      <div id="q2QuestionContainer" style="display: none;">
+        <h4 id="q2QuestionText" class="question-title"></h4>
+        <div id="q2OptionsBox" class="options-box"></div>
+
+        <div id="q2ExplanationBox" class="explanation-box" style="display: none;">
+          <p id="q2ExplanationText"></p>
+        </div>
+
+        <button type="button" class="btn-start btn-continue" onclick="submitSecondAnswer()">
+          <span id="q2SubmitBtnText">Submit Answer</span>
+        </button>
+      </div>
+
+      <div id="q2ReviewContainer" style="display: none;"></div>
+    </div>
+  </div>
+
+  <script>
+    // 1. Render Koreksi Kuis Pertama di Panel Kiri
+    document.addEventListener("DOMContentLoaded", function () {
+      var target = document.getElementById("firstQuizReviewContent");
+      if (!target) return;
+
+      var raw = localStorage.getItem("quiz_first_review");
+      if (!raw) {
+        target.innerHTML = "<p style='text-align:center; color:#666;'>Belum ada data koreksi kuis pertama.</p>";
+        return;
+      }
+
+      var data = JSON.parse(raw);
+      var list = data.answers || [];
+      var correctCount = list.filter(function (item) { return item.correct; }).length;
+
+      var html = "<p style='text-align:center; font-weight:bold; margin-bottom:14px;'>Score: " + correctCount + " / " + list.length + " Correct</p>";
+      html += "<div class='review-list'>";
+
+      for (var i = 0; i < list.length; i++) {
+        var item = list[i];
+        var badgeClass = item.correct ? "badge-correct" : "badge-incorrect";
+        var badgeText = item.correct ? "Correct" : "Incorrect";
+
+        html += `
+          <div class="review-item ${item.correct ? 'item-corr' : 'item-incorr'}">
+            <div class="review-qheader">
+              <span><strong>Q${i + 1}.</strong> ${item.question}</span>
+              <span class="${badgeClass}">${badgeText}</span>
+            </div>
+            <div class="review-details">
+              <span>Your answer: <strong>${item.userAns || '(No answer)'}</strong></span><br>
+              <span>Correct answer: <strong>${item.correctAns}</strong></span><br>
+              <em style="color: #555; font-size: 11px;">${item.explanation || ''}</em>
+            </div>
+          </div>
+        `;
+      }
+
+      html += "</div>";
+      target.innerHTML = html;
+    });
+
+    // 2. Logika Kuis Baru di Panel Kanan
+    var q2Selected = [];
+    var q2Index = 0;
+    var q2Answered = false;
+    var q2Results = [];
+    var q2Answers = [];
+
+    function pickRandomQuestions(arr, count) {
+      var copy = arr.slice(0);
+      for (var i = copy.length - 1; i > 0; i--) {
+        var j = Math.floor(Math.random() * (i + 1));
+        var temp = copy[i];
+        copy[i] = copy[j];
+        copy[j] = temp;
+      }
+      return copy.slice(0, Math.min(count, copy.length));
+    }
+
+    function updateQ2Progress() {
+      var total = q2Selected.length || 10;
+      var current = q2Index + (q2Answered ? 1 : 0);
+      document.getElementById("q2ProgressText").innerHTML = current + "/" + total;
+      var percent = (current / total) * 100;
+      var bar = document.getElementById("q2ProgressBarFill");
+      bar.style.width = percent + "%";
+
+      if (q2Results.length > 0) {
+        var stops = [];
+        var step = 100 / total;
+        for (var i = 0; i < q2Results.length; i++) {
+          var color = q2Results[i] === "correct" ? "#28a745" : "#dc3545";
+          stops.push(color + " " + (i * step) + "%, " + color + " " + ((i + 1) * step) + "%");
+        }
+        bar.style.background = "linear-gradient(90deg, " + stops.join(", ") + ")";
+      } else {
+        bar.style.background = "#28a745";
+      }
+    }
+
+    function startSecondQuiz() {
+      if (typeof questionBank === "undefined" || !Array.isArray(questionBank) || questionBank.length === 0) {
+        alert("questionBank belum termuat dari questions.js");
+        return;
+      }
+
+      q2Selected = pickRandomQuestions(questionBank, 10);
+      q2Index = 0;
+      q2Answered = false;
+      q2Results = [];
+      q2Answers = [];
+
+      document.getElementById("q2Intro").style.display = "none";
+      document.getElementById("q2ReviewContainer").style.display = "none";
+      document.getElementById("q2QuestionContainer").style.display = "block";
+      showQ2Question();
+    }
+
+    function showQ2Question() {
+      q2Answered = false;
+      var q = q2Selected[q2Index];
+      updateQ2Progress();
+
+      document.getElementById("q2QuestionText").innerHTML = (q2Index + 1) + ". " + q.Question;
+      var box = document.getElementById("q2OptionsBox");
+
+      if (q.Type === "mc" || !q.Type) {
+        box.innerHTML = `
+          <label class="option-card"><input type="radio" name="q2Answer" value="A"> <span>A. ${q.A}</span></label>
+          <label class="option-card"><input type="radio" name="q2Answer" value="B"> <span>B. ${q.B}</span></label>
+          <label class="option-card"><input type="radio" name="q2Answer" value="C"> <span>C. ${q.C}</span></label>
+          <label class="option-card"><input type="radio" name="q2Answer" value="D"> <span>D. ${q.D}</span></label>
+        `;
+      } else if (q.Type === "tf") {
+        box.innerHTML = `
+          <label class="option-card"><input type="radio" name="q2Answer" value="True"> <span>True</span></label>
+          <label class="option-card"><input type="radio" name="q2Answer" value="False"> <span>False</span></label>
+        `;
+      } else if (q.Type === "date") {
+        box.innerHTML = `
+          <input type="text" id="q2DateInput" placeholder="Type date (e.g. 15/04/2026)" style="width: 100%; padding: 10px; font-size: 14px; box-sizing: border-box; border: 1px solid #ced4da; border-radius: 6px;" autocomplete="off">
+        `;
+      }
+
+      document.getElementById("q2ExplanationBox").style.display = "none";
+      document.getElementById("q2SubmitBtnText").innerHTML = "Submit Answer";
+    }
+
+    function submitSecondAnswer() {
+      var q = q2Selected[q2Index];
+      var userAns = "";
+
+      if (q.Type === "date") {
+        var inp = document.getElementById("q2DateInput");
+        if (inp) userAns = inp.value.trim();
+      } else {
+        var radios = document.getElementsByName("q2Answer");
+        for (var i = 0; i < radios.length; i++) {
+          if (radios[i].checked) {
+            userAns = radios[i].value.trim();
+            break;
+          }
+        }
+      }
+
+      if (!q2Answered) {
+        if (!userAns) {
+          alert("Please select or type your answer first.");
+          return;
+        }
+
+        q2Answered = true;
+        var isCorrect = (q.Type === "date")
+          ? (userAns === String(q.Answer).trim())
+          : (userAns.toLowerCase() === String(q.Answer).trim().toLowerCase());
+
+        q2Answers.push({
+          question: q.Question,
+          userAns: userAns,
+          correctAns: q.Answer,
+          correct: isCorrect,
+          explanation: q.Explanation
+        });
+
+        var expBox = document.getElementById("q2ExplanationBox");
+        var expText = document.getElementById("q2ExplanationText");
+
+        if (isCorrect) {
+          q2Results.push("correct");
+          expText.innerHTML = "<strong>Correct!</strong><br><em>" + (q.Explanation || "") + "</em>";
+          expBox.className = "explanation-box correct";
+        } else {
+          q2Results.push("incorrect");
+          expText.innerHTML = "<strong>Incorrect!</strong> Correct answer: <strong>" + q.Answer + "</strong>.<br><em>" + (q.Explanation || "") + "</em>";
+          expBox.className = "explanation-box incorrect";
+        }
+
+        updateQ2Progress();
+        expBox.style.display = "block";
+        document.getElementById("q2SubmitBtnText").innerHTML = (q2Index < q2Selected.length - 1) ? "Next Question" : "View Result";
+      } else {
+        q2Index++;
+        if (q2Index < q2Selected.length) {
+          showQ2Question();
+        } else {
+          document.getElementById("q2QuestionContainer").style.display = "none";
+          var score = q2Results.filter(function(r) { return r === "correct"; }).length;
+          var revHtml = "<h4 style='text-align:center; color:#5A0A14;'>New Quiz Result</h4>";
+          revHtml += "<p style='text-align:center; font-weight:bold;'>Score: " + score + " / " + q2Selected.length + " Correct</p>";
+          revHtml += "<div style='text-align:center; margin-top:15px;'><button type='button' class='btn-start btn-continue' onclick='startSecondQuiz()'>Play Again</button></div>";
+
+          var revEl = document.getElementById("q2ReviewContainer");
+          revEl.innerHTML = revHtml;
+          revEl.style.display = "block";
+        }
+      }
+    }
+  </script>
+</body>
+</html>
